@@ -1,9 +1,67 @@
-# Roller Coaster Designer — First-Draft Specification
+# Roller Coaster Designer
 
-Draw a roller coaster track and simulate a car rolling from the first hill under gravity. The app should show the car's speed and vertical g-force as it travels, and identify an unsafe ride or a hill it cannot reach.
+## 1. Purpose
 
-The user edits track points on a canvas. A smooth curve connects those points. The car starts at rest at the first hill's crest. The app shows a track drawing, moving car, speed, g-force, and where a failure happens.
+This app lets students draw and ride an idealized roller coaster while exploring conservation of energy and normal acceleration. It shows where a car speeds up, slows down, rolls back, or exceeds the assignment's g-force limits. It is an educational physics visualization, not a safety certification or engineering design tool.
 
-For an initial validation case, with no friction, a car released from rest has speed `v = sqrt(2 g Δh)` after dropping height `Δh`. At a valley with radius of curvature `R`, the expected normal g-force is `n = 1 + v²/(gR)`.
+## 2. Inputs
 
-The initial app will focus on a simple editable track and idealized gravity-based motion. Advanced track design, detailed vehicle dynamics, and certification are outside the first draft.
+- **Track:** a fixed set of 11 control points displayed on a `900 × 420` logical-pixel canvas. The user drags each point vertically; horizontal point positions stay evenly spaced so the track proceeds left to right. Control-point screen `x` and `y` are in pixels (`px`); `y` is clamped between 65 and 365 px. The default centerline point coordinates are `(70,125)`, `(145,155)`, `(220,245)`, `(295,265)`, `(370,230)`, `(445,165)`, `(520,225)`, `(595,260)`, `(670,225)`, `(745,190)`, `(820,220)` px. A smooth Catmull–Rom curve passes through the points.
+- **Initial state:** car begins at rest at the left endpoint; track geometry defines all subsequent elevations.
+- **Friction:** rolling-friction coefficient `μ`, dimensionless, default `0.015`, range `0–0.10`, adjusted by slider.
+- **Air drag:** coefficient `k`, units `m⁻¹`, default `0.003`, range `0–0.02`, adjusted by slider.
+- **Ride controls:** Play, Pause, and Reset.
+- **Saved designs:** user can save and load track points and feature settings as a JSON file.
+
+Track coordinates use the fixed scale `0.10 m/px`. World `x` increases to the right; world `y` is upward, so world `y = -screenY × 0.10 m/px`. Gravity is `g = 9.81 m/s²`.
+
+## 3. Calculations
+
+The spline is sampled along arc length `s` in meters. The tangent angle `θ` is measured counterclockwise from horizontal, and signed curvature `κ = dθ/ds` is positive at a valley and negative at a crest. Car speed `v` starts at zero. Along the track, the tangential acceleration model is `aₜ = -g sin(θ) - μg cos(θ) sign(v) - k v|v|`, with rolling friction opposing motion and quadratic air drag. The app integrates this equation in time for the animated ride. A separate forward energy profile estimates whether the car can reach the next rising section.
+
+The normal g-force shown is `n = cos(θ) + v²κ/g`, in multiples of standard gravity. A ride fails if it cannot continue over an uphill section and rolls back, if `n > 4`, or if `n < -1`. Failure location is marked on the track and charts. Speed is shown in both meters per second and miles per hour (`1 m/s = 2.23694 mph`).
+
+## 4. Outputs
+
+- Smooth editable track, moving car, start marker, and failure marker.
+- Live car speed (`m/s` and `mph`) and vertical normal g-force (`g`).
+- Speed-versus-distance and g-force-versus-distance plots, labeled with units.
+- Ride state: ready, running, paused, complete, rolled back, or failed for g-force.
+- Predicted forward speed/g-force curves and their first failure point, even before the ride is played.
+
+## 5. Look and feel
+
+Use a responsive, single-page browser layout with a dark navy header, clear control panel, a large high-contrast track canvas, two smaller plots, and compact metric cards. Dragging a control point redraws the spline and recomputes predictions immediately. Play animates the car; Pause preserves its position; Reset returns it to the start. The default track and feature settings load on page open. At narrow widths, controls and plots stack vertically and remain touch-friendly.
+
+## 6. Validation
+
+**Hand-check case:** draw a straight, frictionless track with a 4.00 m vertical drop from rest. Conservation of energy gives `v = sqrt(2gΔh) = sqrt(2 × 9.81 × 4) = 8.859 m/s = 19.82 mph` at the bottom. For a valley with `R = 20.0 m`, the expected normal g-force is `n = 1 + v²/(gR) = 1.400 g`. The drag coefficient and rolling friction are both set to zero.
+
+The calculation will also be checked against the direct equations at a circular valley: `n = 1 + v²/(gR)`. A property check confirms that when both loss settings are zero, calculated speed depends on elevation drop and is unchanged by the horizontal distance traveled along a frictionless straight segment. A code-level test covers g-force failure thresholds and energy shortfall detection.
+
+| Case | Expected | Actual | Result |
+|---|---|---|---|
+| Frictionless 4.00 m drop from rest | `8.859 m/s` and `19.82 mph` | Pending app/test validation | Pending |
+| Valley, `R = 20.0 m`, speed from the 4.00 m drop | `1.400 g` | Pending app/test validation | Pending |
+| Frictionless straight track with same endpoints but different horizontal run | Equal bottom speed | Pending app/test validation | Pending |
+| Uphill crest above available starting energy | Car cannot reach crest and rolls back | Pending app/test validation | Pending |
+
+Before submission, run the app, set friction and drag to zero, and record its actual readouts for the first two cases here.
+
+## 7. Out of scope
+
+- Real train geometry, wheel/rail contact, banking, lateral g-force, braking systems, launches, loops, and 3D tracks.
+- Track construction tolerances, material strength, passenger restraint design, and regulatory or professional safety approval.
+- Variable mass, lift chains, powered launches, wind, weather, and statistically realistic ride dynamics.
+- Arbitrary x-coordinate editing, inserting/removing control points, and multi-car trains.
+
+## Features
+
+1. **User-designed feature — save and load coaster designs:** store the control-point heights plus friction and drag settings in portable JSON files, so users can preserve and share a track.
+2. **Tunable rolling friction and air drag:** let users explore how energy losses change speed, g-force, and whether a later hill is reachable.
+
+## Platform
+
+- Single-file HTML/CSS/JavaScript app in `index.html`.
+- Runs in a current desktop or mobile browser without installation, network access, build tooling, or external libraries.
+- Canvas 2D handles the track, car, and plots; browser file dialogs are used for JSON import/export.

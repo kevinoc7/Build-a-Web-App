@@ -3,4 +3,5 @@
 | Request | Change made | Outcome |
 |---|---|---|
 | “ready go” with the desktop-app assignment; selected Option A to port Beam Designer. | Inspected the source and started project scaffolding. | Superseded before implementation when a new assignment brief was provided. |
-| “ready go” with the new assignment screenshots identifying Roller Coaster Designer. | Pivoted the project to the browser-based roller coaster simulator; wrote the first-draft spec and updated project instructions and README. | First-draft specification stage ready to commit. |
+| “ready go” with the new assignment screenshots identifying Roller Coaster Designer. | Pivoted the project to the browser-based roller coaster simulator; wrote the first-draft spec and updated project instructions and README. | First-draft specification committed. |
+| “ready go” to continue the Roller Coaster Designer assignment. | Revised the spec to include the seven required sections, platform details, validation cases, and two planned features (including the user-designed JSON save/load). | Revised spec is ready to commit; implementation is not built yet. |
