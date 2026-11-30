@@ -1,6 +1,6 @@
 # Roller Coaster Designer
 
-Draw a smooth track, simulate a coaster car under gravity, and inspect its speed and vertical g-force along the ride. The app is a single-file web app in `index.html`; open it in a modern browser or serve this folder locally.
+Draw a smooth track, simulate a coaster car under gravity, and inspect its speed and vertical g-force along the ride. Tune rolling friction and air drag to explore energy losses. The app is a single-file web app in `index.html`; open it in a modern browser or serve this folder locally.
 
 The simulation is an educational idealized model, not a safety certification or substitute for professional engineering.
 

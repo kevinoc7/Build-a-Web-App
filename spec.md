@@ -47,8 +47,9 @@ The calculation is checked against the direct equation at a circular valley: `n 
 | Uphill crest above available starting energy | Car cannot reach crest and rolls back | Energy shortfall detected at `s = 0.1692 m` on a track rising above its start | Pass |
 | Tight valley above the positive force limit | Failure when `n > 4 g` | Failure detected at `4.5629 g`, `s = 18.6070 m` | Pass |
 | Crest below the negative force limit | Failure when `n < -1 g` | Failure detected at `-1.1115 g`, `s = 41.0157 m` | Pass |
+| Default losses versus frictionless at the same track location | Nonzero friction and drag reduce speed | At `s ≈ 25 m`, `13.4830 m/s` frictionless and `12.8325 m/s` with `μ = 0.015`, `k = 0.003 m⁻¹` | Pass |
 
-These values were checked against the browser app's calculation functions with friction and air drag set to zero. The visible default-track ride was also played through to completion; dragging a control point changed the spline, Pause preserved the moving car, and Reset returned it to the start.
+These values were checked against the browser app's calculation functions with friction and air drag set to zero except for the loss-comparison case. The visible default-track ride was also played through to completion; dragging a control point changed the spline, Pause preserved the moving car, and Reset returned it to the start.
 
 ## 7. Out of scope
 
@@ -61,6 +62,8 @@ These values were checked against the browser app's calculation functions with f
 
 1. **User-designed feature — save and load coaster designs:** store the control-point heights plus friction and drag settings in portable JSON files, so users can preserve and share a track.
 2. **Tunable rolling friction and air drag:** let users explore how energy losses change speed, g-force, and whether a later hill is reachable.
+
+Feature 2 is implemented after the must-have validation stage. Its sliders use the input ranges above; changing either value resets the ride and recomputes the predicted curves. Browser checks confirmed that increased losses reduce predicted speed and that each control resets a moving car.
 
 ## Platform
 

@@ -232,6 +232,15 @@
           </div>
         </section>
 
+        <section class="panel side-panel">
+          <h3>Ride conditions</h3>
+          <div class="control-row"><label for="friction">Rolling friction</label><output id="frictionOutput">0.015</output></div>
+          <input class="slider" id="friction" type="range" min="0" max="0.1" step="0.001" value="0.015" aria-label="Rolling friction">
+          <div class="control-row"><label for="drag">Air resistance</label><output id="dragOutput">0.003 m⁻¹</output></div>
+          <input class="slider" id="drag" type="range" min="0" max="0.02" step="0.001" value="0.003" aria-label="Air resistance">
+          <div class="limits">Friction coefficient: 0–0.10 · Drag coefficient: 0–0.020 m⁻¹</div>
+          <div class="limits">Changing a condition resets the ride and redraws its predictions.</div>
+        </section>
       </aside>
     </div>
 
@@ -242,8 +251,8 @@
     const G = 9.81;
     const METERS_PER_PIXEL = 0.1;
     const POINTS_PER_SECTION = 24;
-    const ROLLING_FRICTION = 0;
-    const AIR_DRAG = 0;
+    let rollingFriction = 0.015;
+    let airDrag = 0.003;
     const INITIAL_POINTS = [
       [70, 125], [145, 140], [220, 175], [295, 215], [370, 240],
       [445, 250], [520, 245], [595, 225], [670, 205], [745, 190], [820, 185]
@@ -549,7 +558,7 @@
 
     function render() {
       samples = makeTrackSamples(points);
-      profile = buildEnergyProfile(samples, ROLLING_FRICTION, AIR_DRAG);
+      profile = buildEnergyProfile(samples, rollingFriction, airDrag);
       drawTrack();
       drawChart(speedCanvas, profile.speeds, "#64d9e8", "speed");
       drawChart(forceCanvas, profile.forces, "#ffbf69", "force");
@@ -594,13 +603,13 @@
         const normalLoad = G * Math.cos(point.theta);
         let acceleration;
         if (Math.abs(rideVelocity) < 1e-4) {
-          acceleration = Math.abs(gravityAlongTrack) <= ROLLING_FRICTION * normalLoad
+          acceleration = Math.abs(gravityAlongTrack) <= rollingFriction * normalLoad
             ? 0
-            : gravityAlongTrack - ROLLING_FRICTION * normalLoad * Math.sign(gravityAlongTrack);
+            : gravityAlongTrack - rollingFriction * normalLoad * Math.sign(gravityAlongTrack);
         } else {
           acceleration = gravityAlongTrack -
-            ROLLING_FRICTION * normalLoad * Math.sign(rideVelocity) -
-            AIR_DRAG * rideVelocity * Math.abs(rideVelocity);
+            rollingFriction * normalLoad * Math.sign(rideVelocity) -
+            airDrag * rideVelocity * Math.abs(rideVelocity);
         }
         let nextVelocity = rideVelocity + acceleration * dt;
         let nextPosition = ridePosition + (rideVelocity + nextVelocity) * 0.5 * dt;
@@ -691,6 +700,16 @@
       }
     });
     $("resetButton").addEventListener("click", resetRide);
+    $("friction").addEventListener("input", () => {
+      rollingFriction = Number($("friction").value);
+      $("frictionOutput").textContent = rollingFriction.toFixed(3);
+      resetRide();
+    });
+    $("drag").addEventListener("input", () => {
+      airDrag = Number($("drag").value);
+      $("dragOutput").textContent = `${airDrag.toFixed(3)} m⁻¹`;
+      resetRide();
+    });
 
     window.CoasterPhysics = Object.freeze({
       gravity: G,
