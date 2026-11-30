@@ -6,7 +6,7 @@ This app lets students draw and ride an idealized roller coaster while exploring
 
 ## 2. Inputs
 
-- **Track:** a fixed set of 11 control points displayed on a `900 × 420` logical-pixel canvas. The user drags each point vertically; horizontal point positions stay evenly spaced so the track proceeds left to right. Control-point screen `x` and `y` are in pixels (`px`); `y` is clamped between 65 and 365 px. The default centerline point coordinates are `(70,125)`, `(145,155)`, `(220,245)`, `(295,265)`, `(370,230)`, `(445,165)`, `(520,225)`, `(595,260)`, `(670,225)`, `(745,190)`, `(820,220)` px. A smooth Catmull–Rom curve passes through the points.
+- **Track:** a fixed set of 11 control points displayed on a `900 × 420` logical-pixel canvas. The user drags each point vertically; horizontal point positions stay evenly spaced so the track proceeds left to right. Control-point screen `x` and `y` are in pixels (`px`); `y` is clamped between 65 and 365 px. The default centerline point coordinates are `(70,125)`, `(145,140)`, `(220,175)`, `(295,215)`, `(370,240)`, `(445,250)`, `(520,245)`, `(595,225)`, `(670,205)`, `(745,190)`, `(820,185)` px. A smooth Catmull–Rom curve passes through the points.
 - **Initial state:** car begins at rest at the left endpoint; track geometry defines all subsequent elevations.
 - **Friction:** rolling-friction coefficient `μ`, dimensionless, default `0.015`, range `0–0.10`, adjusted by slider.
 - **Air drag:** coefficient `k`, units `m⁻¹`, default `0.003`, range `0–0.02`, adjusted by slider.

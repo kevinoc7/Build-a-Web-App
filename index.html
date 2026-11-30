@@ -117,11 +117,12 @@
     .button.wide { grid-column: 1 / -1; }
     .status-line { display: flex; align-items: center; gap: 8px; margin: 14px 0 0; padding-top: 12px; border-top: 1px solid var(--line); color: #bdcbd9; font-size: 12px; }
     .status-pill { padding: 3px 8px; border-radius: 99px; color: var(--green); background: rgba(100, 219, 172, .1); font-size: 10px; font-weight: 750; letter-spacing: .04em; text-transform: uppercase; }
+    .status-pill.warning { color: var(--red); background: rgba(255, 119, 133, .12); }
     .metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
     .metric { padding: 12px; border: 1px solid rgba(145, 164, 186, .13); border-radius: 11px; background: rgba(8, 18, 31, .18); }
     .metric-label { color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; }
     .metric-value { margin-top: 5px; font-size: 20px; font-weight: 750; letter-spacing: -.03em; }
-    .metric-value small { color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: 0; }
+    .metric-value small { display: block; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: 0; }
     .metric.speed .metric-value { color: var(--cyan); }
     .metric.force .metric-value { color: var(--amber); }
     .divider { height: 1px; margin: 15px 0; background: var(--line); }
@@ -210,11 +211,11 @@
         <section class="panel side-panel">
           <h3>Ride controls</h3>
           <div class="ride-buttons">
-            <button class="button primary" type="button">▶ &nbsp; Ride</button>
-            <button class="button" type="button">↺ &nbsp; Reset</button>
-            <button class="button wide" type="button">Pause</button>
+            <button class="button primary" id="rideButton" type="button">▶ &nbsp; Ride</button>
+            <button class="button" id="resetButton" type="button">↺ &nbsp; Reset</button>
+            <button class="button wide" id="pauseButton" type="button">Pause</button>
           </div>
-          <div class="status-line"><span class="status-pill">Ready</span><span>Car at the first hill</span></div>
+          <div class="status-line"><span class="status-pill" id="statusPill">Ready</span><span id="statusText">Car at the first hill</span></div>
         </section>
 
         <section class="panel side-panel">
@@ -222,28 +223,15 @@
           <div class="metrics">
             <div class="metric speed">
               <div class="metric-label">Speed</div>
-              <div class="metric-value">0.0 <small>m/s</small></div>
+              <div class="metric-value"><span id="speedValue">0.0</span> <small>m/s · <span id="mphValue">0.0</span> mph</small></div>
             </div>
             <div class="metric force">
               <div class="metric-label">Vertical force</div>
-              <div class="metric-value">1.0 <small>g</small></div>
+              <div class="metric-value"><span id="forceValue">1.0</span> <small>g</small></div>
             </div>
           </div>
         </section>
 
-        <section class="panel side-panel">
-          <h3>Ride conditions</h3>
-          <div class="control-row"><label for="friction">Rolling friction</label><output>0.015</output></div>
-          <input class="slider" id="friction" type="range" min="0" max="0.1" step="0.001" value="0.015" aria-label="Rolling friction">
-          <div class="control-row"><label for="drag">Air resistance</label><output>0.003 m⁻¹</output></div>
-          <input class="slider" id="drag" type="range" min="0" max="0.02" step="0.001" value="0.003" aria-label="Air resistance">
-          <div class="limits">Ride fails above 4 g or below −1 g.</div>
-          <div class="divider"></div>
-          <div class="ride-buttons">
-            <button class="button" type="button">Save track</button>
-            <button class="button" type="button">Open track</button>
-          </div>
-        </section>
       </aside>
     </div>
 
@@ -251,24 +239,152 @@
   </main>
 
   <script>
-    const points = [
-      [70, 125], [145, 155], [220, 245], [295, 265], [370, 230],
-      [445, 165], [520, 225], [595, 260], [670, 225], [745, 190], [820, 220]
+    const G = 9.81;
+    const METERS_PER_PIXEL = 0.1;
+    const POINTS_PER_SECTION = 24;
+    const ROLLING_FRICTION = 0;
+    const AIR_DRAG = 0;
+    const INITIAL_POINTS = [
+      [70, 125], [145, 140], [220, 175], [295, 215], [370, 240],
+      [445, 250], [520, 245], [595, 225], [670, 205], [745, 190], [820, 185]
     ];
+    const points = INITIAL_POINTS.map(point => point.slice());
+    const $ = id => document.getElementById(id);
+    const trackCanvas = $("trackCanvas");
+    const speedCanvas = $("speedCanvas");
+    const forceCanvas = $("forceCanvas");
+    let samples = [];
+    let profile = null;
+    let dragIndex = -1;
+    let rideState = "ready";
+    let ridePosition = 0;
+    let rideVelocity = 0;
+    let rideFailure = null;
+    let previousFrame = 0;
+    let animationId = 0;
 
-    function setupCanvas(canvas, draw) {
-      const context = canvas.getContext("2d");
-      draw(context, canvas.width, canvas.height);
+    function splinePoint(controlPoints, section, t) {
+      const p0 = controlPoints[Math.max(0, section - 1)];
+      const p1 = controlPoints[section];
+      const p2 = controlPoints[section + 1];
+      const p3 = controlPoints[Math.min(controlPoints.length - 1, section + 2)];
+      const t2 = t * t;
+      const t3 = t2 * t;
+      const interpolate = axis => 0.5 * (
+        2 * p1[axis] +
+        (-p0[axis] + p2[axis]) * t +
+        (2 * p0[axis] - 5 * p1[axis] + 4 * p2[axis] - p3[axis]) * t2 +
+        (-p0[axis] + 3 * p1[axis] - 3 * p2[axis] + p3[axis]) * t3
+      );
+      return { sx: interpolate(0), sy: interpolate(1) };
     }
 
-    function drawTrack(context, width, height) {
-      const scale = width / 900;
-      context.save();
-      context.scale(scale, scale);
-      const gradient = context.createLinearGradient(0, 55, 0, 390);
-      gradient.addColorStop(0, "#172940");
-      gradient.addColorStop(1, "#101b2c");
-      context.fillStyle = gradient;
+    function makeTrackSamples(controlPoints) {
+      const result = [];
+      for (let section = 0; section < controlPoints.length - 1; section++) {
+        for (let step = 0; step < POINTS_PER_SECTION; step++) {
+          result.push(splinePoint(controlPoints, section, step / POINTS_PER_SECTION));
+        }
+      }
+      result.push({
+        sx: controlPoints[controlPoints.length - 1][0],
+        sy: controlPoints[controlPoints.length - 1][1]
+      });
+      for (let i = 0; i < result.length; i++) {
+        const before = result[Math.max(0, i - 1)];
+        const after = result[Math.min(result.length - 1, i + 1)];
+        const dx = (after.sx - before.sx) * METERS_PER_PIXEL;
+        const dy = (before.sy - after.sy) * METERS_PER_PIXEL;
+        result[i].x = result[i].sx * METERS_PER_PIXEL;
+        result[i].y = -result[i].sy * METERS_PER_PIXEL;
+        result[i].theta = Math.atan2(dy, dx);
+        result[i].s = i === 0 ? 0 : result[i - 1].s +
+          Math.hypot((result[i].sx - result[i - 1].sx) * METERS_PER_PIXEL,
+            (result[i].sy - result[i - 1].sy) * METERS_PER_PIXEL);
+      }
+      for (let i = 1; i < result.length - 1; i++) {
+        let angleChange = result[i + 1].theta - result[i - 1].theta;
+        while (angleChange > Math.PI) angleChange -= 2 * Math.PI;
+        while (angleChange < -Math.PI) angleChange += 2 * Math.PI;
+        result[i].curvature = angleChange / (result[i + 1].s - result[i - 1].s);
+      }
+      result[0].curvature = result[1].curvature;
+      result[result.length - 1].curvature = result[result.length - 2].curvature;
+      return result;
+    }
+
+    function normalGForce(theta, speed, curvature) {
+      return Math.cos(theta) + speed * speed * curvature / G;
+    }
+
+    function buildEnergyProfile(track, friction = 0, drag = 0) {
+      const speeds = [0];
+      const forces = [normalGForce(track[0].theta, 0, track[0].curvature)];
+      let speedSquared = 0;
+      let failure = null;
+      for (let i = 1; i < track.length; i++) {
+        const previous = track[i - 1];
+        const current = track[i];
+        const ds = current.s - previous.s;
+        const dx = current.x - previous.x;
+        const dy = current.y - previous.y;
+        const theta = Math.atan2(dy, dx);
+        const accelerationPerDistance = -G * Math.sin(theta) -
+          friction * G * Math.cos(theta) - drag * speedSquared;
+        const nextSpeedSquared = speedSquared + 2 * accelerationPerDistance * ds;
+        if (nextSpeedSquared < -1e-8) {
+          speeds.push(0);
+          forces.push(normalGForce(current.theta, 0, current.curvature));
+          failure = { type: "energy", index: i, s: current.s };
+          break;
+        }
+        speedSquared = Math.max(0, nextSpeedSquared);
+        const speed = Math.sqrt(speedSquared);
+        const force = normalGForce(current.theta, speed, current.curvature);
+        speeds.push(speed);
+        forces.push(force);
+        if (force > 4 || force < -1) {
+          failure = { type: "g-force", index: i, s: current.s, force };
+          break;
+        }
+      }
+      return { speeds, forces, failure };
+    }
+
+    function sampleAtDistance(distance) {
+      let low = 0;
+      let high = samples.length - 1;
+      while (low < high) {
+        const middle = Math.floor((low + high) / 2);
+        if (samples[middle].s < distance) low = middle + 1;
+        else high = middle;
+      }
+      const next = samples[low];
+      const previous = samples[Math.max(0, low - 1)];
+      const range = next.s - previous.s;
+      const fraction = range > 0 ? Math.max(0, Math.min(1, (distance - previous.s) / range)) : 0;
+      return {
+        x: previous.x + (next.x - previous.x) * fraction,
+        y: previous.y + (next.y - previous.y) * fraction,
+        sx: previous.sx + (next.sx - previous.sx) * fraction,
+        sy: previous.sy + (next.sy - previous.sy) * fraction,
+        theta: previous.theta + (next.theta - previous.theta) * fraction,
+        curvature: previous.curvature + (next.curvature - previous.curvature) * fraction,
+        s: distance
+      };
+    }
+
+    function trackDistance() {
+      return samples[samples.length - 1].s;
+    }
+
+    function drawTrack() {
+      const context = trackCanvas.getContext("2d");
+      context.clearRect(0, 0, trackCanvas.width, trackCanvas.height);
+      const background = context.createLinearGradient(0, 48, 0, 390);
+      background.addColorStop(0, "#172940");
+      background.addColorStop(1, "#101b2c");
+      context.fillStyle = background;
       context.fillRect(0, 0, 900, 420);
       context.strokeStyle = "rgba(151, 174, 198, .09)";
       context.lineWidth = 1;
@@ -278,15 +394,23 @@
       for (let y = 70; y <= 370; y += 50) {
         context.beginPath(); context.moveTo(38, y); context.lineTo(862, y); context.stroke();
       }
+      context.fillStyle = "#91a4ba";
+      context.font = "12px Segoe UI, sans-serif";
+      context.fillText("HEIGHT", 46, 56);
+      context.fillText("0 m", 46, 73);
       context.beginPath();
-      context.moveTo(points[0][0], points[0][1]);
-      for (let i = 0; i < points.length - 1; i++) {
-        const midX = (points[i][0] + points[i + 1][0]) / 2;
-        const midY = (points[i][1] + points[i + 1][1]) / 2;
-        context.quadraticCurveTo(points[i][0], points[i][1], midX, midY);
-      }
-      context.lineTo(points.at(-1)[0], points.at(-1)[1]);
-      context.strokeStyle = "rgba(100, 217, 232, .12)";
+      context.moveTo(samples[0].sx, 385);
+      for (const point of samples) context.lineTo(point.sx, point.sy);
+      context.lineTo(samples[samples.length - 1].sx, 385);
+      context.closePath();
+      context.fillStyle = "rgba(100, 217, 232, .045)";
+      context.fill();
+      context.beginPath();
+      samples.forEach((point, index) => {
+        if (index === 0) context.moveTo(point.sx, point.sy);
+        else context.lineTo(point.sx, point.sy);
+      });
+      context.strokeStyle = "rgba(100, 217, 232, .13)";
       context.lineWidth = 14;
       context.lineCap = "round";
       context.lineJoin = "round";
@@ -294,55 +418,302 @@
       context.strokeStyle = "#64d9e8";
       context.lineWidth = 4;
       context.stroke();
-      points.forEach(([x, y], i) => {
+      const marker = rideFailure || profile.failure;
+      if (marker) {
+        const point = sampleAtDistance(marker.s);
+        context.save();
+        context.setLineDash([5, 5]);
+        context.strokeStyle = "rgba(255, 119, 133, .75)";
+        context.lineWidth = 1.5;
+        context.beginPath(); context.moveTo(point.sx, 58); context.lineTo(point.sx, 374); context.stroke();
+        context.setLineDash([]);
+        context.beginPath(); context.arc(point.sx, point.sy, 9, 0, Math.PI * 2);
+        context.fillStyle = "rgba(255, 119, 133, .2)"; context.fill();
+        context.strokeStyle = "#ff7785"; context.lineWidth = 2; context.stroke();
+        context.fillStyle = "#ffabb4";
+        context.font = "11px Segoe UI, sans-serif";
+        context.fillText("FAILURE", Math.min(point.sx + 12, 790), point.sy - 13);
+        context.restore();
+      }
+      const start = samples[0];
+      context.fillStyle = "#91a4ba";
+      context.font = "11px Segoe UI, sans-serif";
+      context.fillText("START", start.sx - 23, start.sy - 20);
+      const car = sampleAtDistance(ridePosition);
+      context.save();
+      context.translate(car.sx, car.sy - 8);
+      context.rotate(-car.theta);
+      context.fillStyle = "rgba(0,0,0,.24)";
+      context.beginPath(); context.ellipse(0, 10, 13, 4, 0, 0, Math.PI * 2); context.fill();
+      context.fillStyle = "#f4fbff";
+      context.strokeStyle = "#244156";
+      context.lineWidth = 1.5;
+      context.beginPath(); context.roundRect(-12, -6, 24, 13, 5); context.fill(); context.stroke();
+      context.fillStyle = "#ffbf69";
+      context.beginPath(); context.arc(-6, 8, 2.5, 0, Math.PI * 2); context.arc(7, 8, 2.5, 0, Math.PI * 2); context.fill();
+      context.restore();
+      points.forEach(([x, y], index) => {
         context.beginPath();
-        context.arc(x, y, i === 0 ? 7 : 5, 0, Math.PI * 2);
-        context.fillStyle = i === 0 ? "#64d9e8" : "#b4f4f4";
+        context.arc(x, y, dragIndex === index ? 9 : 6, 0, Math.PI * 2);
+        context.fillStyle = index === 0 ? "#64d9e8" : "#b4f4f4";
         context.fill();
+        context.strokeStyle = "rgba(16, 27, 44, .9)";
+        context.lineWidth = 2;
+        context.stroke();
       });
       context.fillStyle = "#91a4ba";
-      context.font = "12px Segoe UI, sans-serif";
-      context.fillText("START", 46, 103);
-      context.fillText("HEIGHT", 46, 56);
-      context.restore();
+      context.font = "10px Segoe UI, sans-serif";
+      context.fillText("DRAG POINTS", 755, 395);
     }
 
-    function drawPlot(context, width, height, color, limit) {
+    function drawChart(canvas, values, color, kind) {
+      const context = canvas.getContext("2d");
+      const width = canvas.width;
+      const height = canvas.height;
+      const left = 43, right = width - 14, top = 14, bottom = height - 31;
+      const maxS = Math.max(trackDistance(), 1);
+      const forceChart = kind === "force";
+      const maxValue = forceChart ? 4 : Math.max(8, ...values.filter(Number.isFinite)) * 1.08;
+      const minValue = forceChart ? -1 : 0;
+      const x = distance => left + distance / maxS * (right - left);
+      const y = value => bottom - (value - minValue) / (maxValue - minValue) * (bottom - top);
+      context.clearRect(0, 0, width, height);
       context.fillStyle = "#172437";
       context.fillRect(0, 0, width, height);
-      const left = 42, right = width - 18, top = 18, bottom = height - 31;
-      context.font = "10px Segoe UI, sans-serif";
+      context.font = "9px Segoe UI, sans-serif";
       context.textAlign = "right";
-      for (let i = 0; i <= 3; i++) {
-        const y = top + (bottom - top) * i / 3;
+      const ticks = forceChart ? [-1, 0, 1, 2, 3, 4] : [0, maxValue / 2, maxValue];
+      ticks.forEach(value => {
+        const py = y(value);
         context.strokeStyle = "rgba(145, 164, 186, .12)";
-        context.beginPath(); context.moveTo(left, y); context.lineTo(right, y); context.stroke();
+        context.beginPath(); context.moveTo(left, py); context.lineTo(right, py); context.stroke();
         context.fillStyle = "#91a4ba";
-        context.fillText((limit * (3 - i) / 3).toFixed(0), left - 7, y + 3);
-      }
-      context.textAlign = "center";
-      context.fillStyle = "#91a4ba";
-      ["0", "¼", "½", "¾", "Track"].forEach((label, i) => {
-        const x = left + (right - left) * i / 4;
-        context.fillText(label, x, height - 10);
+        context.fillText(value.toFixed(forceChart ? 0 : 1), left - 6, py + 3);
       });
-      context.beginPath();
-      for (let i = 0; i <= 60; i++) {
-        const x = left + (right - left) * i / 60;
-        const t = i / 60;
-        const value = limit * (0.08 + 0.82 * Math.sin(Math.PI * t) * (0.65 + 0.35 * Math.sin(4 * Math.PI * t)));
-        const y = bottom - (bottom - top) * value / limit;
-        if (i === 0) context.moveTo(x, y); else context.lineTo(x, y);
+      [0, .25, .5, .75, 1].forEach(fraction => {
+        const px = left + fraction * (right - left);
+        context.strokeStyle = "rgba(145, 164, 186, .08)";
+        context.beginPath(); context.moveTo(px, top); context.lineTo(px, bottom); context.stroke();
+        context.textAlign = "center";
+        context.fillStyle = "#91a4ba";
+        context.fillText(`${Math.round(maxS * fraction)} m`, px, height - 10);
+      });
+      if (forceChart) {
+        [4, -1].forEach(limit => {
+          context.save(); context.setLineDash([4, 4]);
+          context.strokeStyle = "rgba(255, 119, 133, .65)";
+          context.beginPath(); context.moveTo(left, y(limit)); context.lineTo(right, y(limit)); context.stroke();
+          context.restore();
+        });
       }
+      context.beginPath();
+      let started = false;
+      values.forEach((value, index) => {
+        if (!Number.isFinite(value)) { started = false; return; }
+        const px = x(samples[index].s);
+        const py = y(value);
+        if (started) context.lineTo(px, py);
+        else context.moveTo(px, py);
+        started = true;
+      });
       context.strokeStyle = color;
       context.lineWidth = 2.5;
       context.lineJoin = "round";
       context.stroke();
+      const failure = rideFailure || profile.failure;
+      if (failure) {
+        context.save(); context.setLineDash([4, 4]);
+        context.strokeStyle = "#ff7785";
+        context.beginPath(); context.moveTo(x(failure.s), top); context.lineTo(x(failure.s), bottom); context.stroke();
+        context.restore();
+      }
+      if (rideState === "running" || rideState === "paused" || rideState === "rollback") {
+        const px = x(ridePosition);
+        context.fillStyle = "#f4fbff";
+        context.beginPath(); context.arc(px, top + 5, 4, 0, Math.PI * 2); context.fill();
+      }
     }
 
-    setupCanvas(document.getElementById("trackCanvas"), drawTrack);
-    setupCanvas(document.getElementById("speedCanvas"), (ctx, w, h) => drawPlot(ctx, w, h, "#64d9e8", 24));
-    setupCanvas(document.getElementById("forceCanvas"), (ctx, w, h) => drawPlot(ctx, w, h, "#ffbf69", 5));
+    function setStatus(label, message, warning = false) {
+      const pill = $("statusPill");
+      pill.textContent = label;
+      pill.classList.toggle("warning", warning);
+      $("statusText").textContent = message;
+    }
+
+    function updateMetrics(speed, force) {
+      $("speedValue").textContent = speed.toFixed(1);
+      $("mphValue").textContent = (speed * 2.23694).toFixed(1);
+      $("forceValue").textContent = force.toFixed(2);
+    }
+
+    function render() {
+      samples = makeTrackSamples(points);
+      profile = buildEnergyProfile(samples, ROLLING_FRICTION, AIR_DRAG);
+      drawTrack();
+      drawChart(speedCanvas, profile.speeds, "#64d9e8", "speed");
+      drawChart(forceCanvas, profile.forces, "#ffbf69", "force");
+      const atCar = sampleAtDistance(ridePosition);
+      const force = normalGForce(atCar.theta, rideVelocity, atCar.curvature);
+      updateMetrics(Math.abs(rideVelocity), force);
+      if (rideState === "ready") {
+        const prediction = profile.failure
+          ? `Predicted ${profile.failure.type === "energy" ? "rollback" : "g-force limit"} at ${profile.failure.s.toFixed(1)} m`
+          : "Car at the first hill";
+        setStatus("Ready", prediction, Boolean(profile.failure));
+      }
+    }
+
+    function resetRide() {
+      cancelAnimationFrame(animationId);
+      rideState = "ready";
+      ridePosition = 0;
+      rideVelocity = 0;
+      rideFailure = null;
+      previousFrame = 0;
+      render();
+    }
+
+    function startRide() {
+      if (rideState === "complete" || rideState === "failed") resetRide();
+      if (rideState === "running") return;
+      rideState = "running";
+      previousFrame = 0;
+      setStatus("Riding", "Gravity-powered run in progress");
+      animationId = requestAnimationFrame(animate);
+      render();
+    }
+
+    function animate(timestamp) {
+      if (rideState !== "running" && rideState !== "rollback") return;
+      const dt = previousFrame ? Math.min((timestamp - previousFrame) / 1000, 0.04) : 0;
+      previousFrame = timestamp;
+      if (dt > 0) {
+        const point = sampleAtDistance(ridePosition);
+        const gravityAlongTrack = -G * Math.sin(point.theta);
+        const normalLoad = G * Math.cos(point.theta);
+        let acceleration;
+        if (Math.abs(rideVelocity) < 1e-4) {
+          acceleration = Math.abs(gravityAlongTrack) <= ROLLING_FRICTION * normalLoad
+            ? 0
+            : gravityAlongTrack - ROLLING_FRICTION * normalLoad * Math.sign(gravityAlongTrack);
+        } else {
+          acceleration = gravityAlongTrack -
+            ROLLING_FRICTION * normalLoad * Math.sign(rideVelocity) -
+            AIR_DRAG * rideVelocity * Math.abs(rideVelocity);
+        }
+        let nextVelocity = rideVelocity + acceleration * dt;
+        let nextPosition = ridePosition + (rideVelocity + nextVelocity) * 0.5 * dt;
+        if (rideState === "running" && rideVelocity >= 0 && nextVelocity < 0 && gravityAlongTrack < 0) {
+          rideFailure = { type: "energy", s: ridePosition };
+          rideState = "rollback";
+          setStatus("Rollback", `Not enough energy to crest · ${ridePosition.toFixed(1)} m`, true);
+        }
+        rideVelocity = nextVelocity;
+        ridePosition = Math.max(0, Math.min(trackDistance(), nextPosition));
+        const updated = sampleAtDistance(ridePosition);
+        const force = normalGForce(updated.theta, rideVelocity, updated.curvature);
+        if (rideState === "running" && (force > 4 || force < -1)) {
+          rideFailure = { type: "g-force", s: ridePosition, force };
+          rideState = "failed";
+          rideVelocity = 0;
+          setStatus("G-force failure", `${force.toFixed(2)} g at ${ridePosition.toFixed(1)} m`, true);
+        } else if (rideState === "running" && ridePosition >= trackDistance() - 0.02) {
+          rideState = "complete";
+          rideVelocity = 0;
+          setStatus("Complete", "The car reached the end of the track");
+        } else if (rideState === "rollback" && ridePosition <= 0.01) {
+          ridePosition = 0;
+          rideVelocity = 0;
+          rideState = "failed";
+          setStatus("Rolled back", "The car could not reach the next crest", true);
+        }
+      }
+      render();
+      if (rideState === "running" || rideState === "rollback") {
+        animationId = requestAnimationFrame(animate);
+      }
+    }
+
+    function nearestControlPoint(x, y) {
+      let selected = -1;
+      let nearest = 22;
+      points.forEach(([pointX, pointY], index) => {
+        const distance = Math.hypot(pointX - x, pointY - y);
+        if (distance < nearest) {
+          nearest = distance;
+          selected = index;
+        }
+      });
+      return selected;
+    }
+
+    function pointerPosition(event) {
+      const bounds = trackCanvas.getBoundingClientRect();
+      return {
+        x: (event.clientX - bounds.left) * trackCanvas.width / bounds.width,
+        y: (event.clientY - bounds.top) * trackCanvas.height / bounds.height
+      };
+    }
+
+    trackCanvas.addEventListener("pointerdown", event => {
+      const pointer = pointerPosition(event);
+      dragIndex = nearestControlPoint(pointer.x, pointer.y);
+      if (dragIndex >= 0) {
+        resetRide();
+        trackCanvas.classList.add("dragging");
+        trackCanvas.setPointerCapture(event.pointerId);
+        render();
+      }
+    });
+    trackCanvas.addEventListener("pointermove", event => {
+      if (dragIndex < 0) return;
+      const pointer = pointerPosition(event);
+      points[dragIndex][1] = Math.max(65, Math.min(365, pointer.y));
+      render();
+    });
+    function endDrag() {
+      if (dragIndex >= 0) {
+        dragIndex = -1;
+        trackCanvas.classList.remove("dragging");
+        render();
+      }
+    }
+    trackCanvas.addEventListener("pointerup", endDrag);
+    trackCanvas.addEventListener("pointercancel", endDrag);
+    $("rideButton").addEventListener("click", startRide);
+    $("pauseButton").addEventListener("click", () => {
+      if (rideState === "running" || rideState === "rollback") {
+        cancelAnimationFrame(animationId);
+        rideState = "paused";
+        setStatus("Paused", "Ride paused · car position preserved");
+        render();
+      }
+    });
+    $("resetButton").addEventListener("click", resetRide);
+
+    window.CoasterPhysics = Object.freeze({
+      gravity: G,
+      metersPerPixel: METERS_PER_PIXEL,
+      speedFromDrop: height => Math.sqrt(2 * G * height),
+      normalGForce,
+      makeTrackSamples,
+      buildEnergyProfile,
+      getTrack: () => points.map(point => point.slice()),
+      setTrack: nextPoints => {
+        if (!Array.isArray(nextPoints) || nextPoints.length !== points.length ||
+            nextPoints.some((point, index) => !Array.isArray(point) || point.length !== 2 ||
+              !Number.isFinite(point[0]) || !Number.isFinite(point[1]) ||
+              point[0] !== INITIAL_POINTS[index][0] ||
+              point[1] < 65 || point[1] > 365)) {
+          throw new TypeError("Track must contain eleven [x, y] points at the fixed x positions with y between 65 and 365 px.");
+        }
+        points.splice(0, points.length, ...nextPoints.map(point => point.slice()));
+        resetRide();
+      }
+    });
+
+    render();
   </script>
 </body>
 </html>
