@@ -132,6 +132,9 @@
     .slider::-webkit-slider-thumb { width: 15px; height: 15px; appearance: none; border: 3px solid #172437; border-radius: 50%; background: var(--cyan); box-shadow: 0 0 0 1px var(--cyan); cursor: pointer; }
     .slider::-moz-range-thumb { width: 11px; height: 11px; border: 3px solid #172437; border-radius: 50%; background: var(--cyan); box-shadow: 0 0 0 1px var(--cyan); cursor: pointer; }
     .limits { color: var(--muted); font-size: 11px; }
+    .file-notice { min-height: 16px; margin-top: 9px; color: var(--muted); font-size: 11px; }
+    .file-notice.error { color: var(--red); }
+    .file-notice.success { color: var(--green); }
     .footer-note { margin: 18px 0 0; color: #788ca3; font-size: 11px; text-align: center; }
 
     @media (max-width: 940px) {
@@ -240,6 +243,13 @@
           <input class="slider" id="drag" type="range" min="0" max="0.02" step="0.001" value="0.003" aria-label="Air resistance">
           <div class="limits">Friction coefficient: 0–0.10 · Drag coefficient: 0–0.020 m⁻¹</div>
           <div class="limits">Changing a condition resets the ride and redraws its predictions.</div>
+          <div class="divider"></div>
+          <div class="ride-buttons">
+            <button class="button" id="saveTrackButton" type="button">Save track</button>
+            <button class="button" id="openTrackButton" type="button">Open track</button>
+          </div>
+          <input id="openTrackInput" type="file" accept=".json,application/json" hidden>
+          <div class="file-notice" id="fileNotice" role="status" aria-live="polite"></div>
         </section>
       </aside>
     </div>
@@ -550,6 +560,83 @@
       $("statusText").textContent = message;
     }
 
+    function isValidTrackPoints(trackPoints) {
+      return Array.isArray(trackPoints) && trackPoints.length === INITIAL_POINTS.length &&
+        trackPoints.every((point, index) => Array.isArray(point) && point.length === 2 &&
+          Number.isFinite(point[0]) && Number.isFinite(point[1]) &&
+          point[0] === INITIAL_POINTS[index][0] && point[1] >= 65 && point[1] <= 365);
+    }
+
+    function readDesignData(data) {
+      if (!data || typeof data !== "object" || data.format !== "coaster-lab-track" || data.version !== 1) {
+        throw new TypeError("This is not a supported Coaster Lab track file.");
+      }
+      if (!isValidTrackPoints(data.trackPointsPx)) {
+        throw new TypeError("The file must contain eleven track points at the fixed x positions, with y values from 65 to 365 px.");
+      }
+      if (!Number.isFinite(data.rollingFrictionCoefficient) ||
+          data.rollingFrictionCoefficient < 0 || data.rollingFrictionCoefficient > 0.1) {
+        throw new TypeError("Rolling friction must be a number from 0 to 0.10.");
+      }
+      if (!Number.isFinite(data.airDragCoefficientPerMeter) ||
+          data.airDragCoefficientPerMeter < 0 || data.airDragCoefficientPerMeter > 0.02) {
+        throw new TypeError("Air drag must be a number from 0 to 0.020 m⁻¹.");
+      }
+      return {
+        points: data.trackPointsPx.map(point => point.slice()),
+        friction: data.rollingFrictionCoefficient,
+        drag: data.airDragCoefficientPerMeter
+      };
+    }
+
+    function setFileNotice(message, state) {
+      const notice = $("fileNotice");
+      notice.textContent = message;
+      notice.className = `file-notice ${state}`;
+    }
+
+    function saveDesign() {
+      const data = {
+        format: "coaster-lab-track",
+        version: 1,
+        trackPointsPx: points.map(point => point.slice()),
+        rollingFrictionCoefficient: rollingFriction,
+        airDragCoefficientPerMeter: airDrag
+      };
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "coaster-lab-track.json";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setFileNotice("Track and ride conditions saved as JSON.", "success");
+    }
+
+    async function openDesign(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      try {
+        const data = JSON.parse(await file.text());
+        const design = readDesignData(data);
+        points.splice(0, points.length, ...design.points);
+        rollingFriction = design.friction;
+        airDrag = design.drag;
+        $("friction").value = String(rollingFriction);
+        $("drag").value = String(airDrag);
+        $("frictionOutput").textContent = rollingFriction.toFixed(3);
+        $("dragOutput").textContent = `${airDrag.toFixed(3)} m⁻¹`;
+        setFileNotice(`Loaded ${file.name}.`, "success");
+        resetRide();
+      } catch (error) {
+        setFileNotice(`Could not open ${file.name}: ${error.message}`, "error");
+      } finally {
+        event.target.value = "";
+      }
+    }
+
     function updateMetrics(speed, force) {
       $("speedValue").textContent = speed.toFixed(1);
       $("mphValue").textContent = (speed * 2.23694).toFixed(1);
@@ -720,17 +807,17 @@
       buildEnergyProfile,
       getTrack: () => points.map(point => point.slice()),
       setTrack: nextPoints => {
-        if (!Array.isArray(nextPoints) || nextPoints.length !== points.length ||
-            nextPoints.some((point, index) => !Array.isArray(point) || point.length !== 2 ||
-              !Number.isFinite(point[0]) || !Number.isFinite(point[1]) ||
-              point[0] !== INITIAL_POINTS[index][0] ||
-              point[1] < 65 || point[1] > 365)) {
+        if (!isValidTrackPoints(nextPoints)) {
           throw new TypeError("Track must contain eleven [x, y] points at the fixed x positions with y between 65 and 365 px.");
         }
         points.splice(0, points.length, ...nextPoints.map(point => point.slice()));
         resetRide();
       }
     });
+
+    $("saveTrackButton").addEventListener("click", saveDesign);
+    $("openTrackButton").addEventListener("click", () => $("openTrackInput").click());
+    $("openTrackInput").addEventListener("change", openDesign);
 
     render();
   </script>
