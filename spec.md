@@ -37,16 +37,18 @@ Use a responsive, single-page browser layout with a dark navy header, clear cont
 
 **Hand-check case:** draw a straight, frictionless track with a 4.00 m vertical drop from rest. Conservation of energy gives `v = sqrt(2gΔh) = sqrt(2 × 9.81 × 4) = 8.859 m/s = 19.82 mph` at the bottom. For a valley with `R = 20.0 m`, the expected normal g-force is `n = 1 + v²/(gR) = 1.400 g`. The drag coefficient and rolling friction are both set to zero.
 
-The calculation will also be checked against the direct equations at a circular valley: `n = 1 + v²/(gR)`. A property check confirms that when both loss settings are zero, calculated speed depends on elevation drop and is unchanged by the horizontal distance traveled along a frictionless straight segment. A code-level test covers g-force failure thresholds and energy shortfall detection.
+The calculation is checked against the direct equation at a circular valley: `n = 1 + v²/(gR)`. A property check confirms that when both loss settings are zero, calculated speed depends on elevation drop and is unchanged by the horizontal distance traveled along a frictionless straight segment. Browser-runtime checks also cover both g-force failure thresholds and energy-shortfall detection.
 
 | Case | Expected | Actual | Result |
 |---|---|---|---|
-| Frictionless 4.00 m drop from rest | `8.859 m/s` and `19.82 mph` | Pending app/test validation | Pending |
-| Valley, `R = 20.0 m`, speed from the 4.00 m drop | `1.400 g` | Pending app/test validation | Pending |
-| Frictionless straight track with same endpoints but different horizontal run | Equal bottom speed | Pending app/test validation | Pending |
-| Uphill crest above available starting energy | Car cannot reach crest and rolls back | Pending app/test validation | Pending |
+| Frictionless 4.00 m drop from rest | `8.859 m/s` and `19.82 mph` | `8.8589 m/s`; `19.8168 mph` | Pass |
+| Valley, `R = 20.0 m`, speed from the 4.00 m drop | `1.400 g` | `1.4000 g` | Pass |
+| Frictionless straight track with same endpoints but different horizontal run | Equal bottom speed | `8.8588938361 m/s` and `8.8588938361 m/s` (difference < `5e-14 m/s`) | Pass |
+| Uphill crest above available starting energy | Car cannot reach crest and rolls back | Energy shortfall detected at `s = 0.1692 m` on a track rising above its start | Pass |
+| Tight valley above the positive force limit | Failure when `n > 4 g` | Failure detected at `4.5629 g`, `s = 18.6070 m` | Pass |
+| Crest below the negative force limit | Failure when `n < -1 g` | Failure detected at `-1.1115 g`, `s = 41.0157 m` | Pass |
 
-Before submission, run the app, set friction and drag to zero, and record its actual readouts for the first two cases here.
+These values were checked against the browser app's calculation functions with friction and air drag set to zero. The visible default-track ride was also played through to completion; dragging a control point changed the spline, Pause preserved the moving car, and Reset returned it to the start.
 
 ## 7. Out of scope
 
